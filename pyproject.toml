@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "comment-slop"
-version = "0.3.0"
+version = "0.3.1"
 description = "Report agent-authored comment slop on the lines you just changed."
 authors = [{ name = "Ionworks Technologies Inc", email = "info@ionworks.com" }]
 readme = { file = "README.md", content-type = "text/markdown" }
@@ -49,6 +49,9 @@ Repository = "https://github.com/ionworks/comment-slop"
 # `src/recalibrate.py` needs numpy/scipy/pandas, so it stays a dev script rather
 # than the package's first dependency.
 packages = ["src/comment_slop.py", "src/comment_slop_llm.py"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

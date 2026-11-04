@@ -352,6 +352,24 @@ class TestAddedLines:
 
         assert cs.added_lines(str(f)) == {2}
 
+    def test_a_renamed_file_reports_only_its_edited_line(self, tmp_path):
+        """A per-file pathspec cannot pair a rename, so every moved line read as new."""
+        repo = make_repo(tmp_path)
+        (repo / "sub").mkdir()
+        (repo / "sub" / "a.py").write_text("".join(f"x{i} = {i}\n" for i in range(9)))
+        commit_all(repo)
+        base = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True
+        ).stdout.strip()
+        (repo / "other").mkdir()
+        subprocess.run(["git", "mv", "sub/a.py", "other/b.py"], cwd=repo, check=True)
+        moved = repo / "other" / "b.py"
+        moved.write_text(moved.read_text().replace("x3 = 3", "x3 = 33"))
+        assert cs.added_lines(str(moved)) == {4}
+        # Committed, as CI sees a branch: compared against the branch's base.
+        commit_all(repo)
+        assert cs.added_lines(str(moved), base) == {4}
+
 
 class TestScan:
     def test_non_source_extension_is_skipped(self, tmp_path):

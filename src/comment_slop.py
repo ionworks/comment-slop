@@ -9,6 +9,7 @@ import bisect
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+import functools
 import io
 import itertools
 import json
@@ -2484,7 +2485,13 @@ def added_lines(path: str, ref: str = "HEAD") -> set[int] | None:
         rc, _ = _git(["ls-files", "--error-unmatch", "--", full], cwd)
         if rc != 0:
             return None
-        rc, diff = _git(["diff", ref, "-U0", "--", full], cwd)
+        # A renamed file is diffed against its old path, or every moved line
+        # would read as added.
+        if old := renamed_from(full, ref):
+            args = ["diff", "-M", ref, "-U0", "--", f":(top){old}", full]
+        else:
+            args = ["diff", ref, "-U0", "--", full]
+        rc, diff = _git(args, cwd)
         if rc != 0:
             return None
     except (OSError, subprocess.TimeoutExpired):
@@ -2517,20 +2524,27 @@ def base_source(path: str, ref: str = "HEAD") -> str | None:
 
 def renamed_from(full: str, ref: str) -> str | None:
     """The repository path that `full` was renamed from since `ref`, if git says so."""
-    cwd = os.path.dirname(full)
-    rc, prefix = _git(["rev-parse", "--show-prefix"], cwd)
+    rc, out = _git(
+        ["rev-parse", "--show-toplevel", "--show-prefix"], os.path.dirname(full)
+    )
     if rc != 0:
         return None
-    rc, out = _git(["diff", "-M", "--name-status", "--diff-filter=R", "-z", ref], cwd)
+    top, _, prefix = out.partition("\n")
+    return _renames(top, ref).get(prefix.strip() + os.path.basename(full))
+
+
+@functools.cache
+def _renames(top: str, ref: str) -> dict[str, str]:
+    """New path -> old path for every rename since `ref`, found once per repository.
+
+    A whole-tree rename diff per file would make a branch-wide scan quadratic.
+    """
+    rc, out = _git(["diff", "-M", "--name-status", "--diff-filter=R", "-z", ref], top)
     if rc != 0:
-        return None
-    new = prefix.strip() + os.path.basename(full)
+        return {}
     # Each rename is three fields: its similarity, then the old and new paths.
     fields = out.split("\0")
-    for i in range(0, len(fields) - 2, 3):
-        if fields[i + 2] == new:
-            return fields[i + 1]
-    return None
+    return {fields[i + 2]: fields[i + 1] for i in range(0, len(fields) - 2, 3)}
 
 
 def repo_root(start: str) -> str | None:
@@ -2779,6 +2793,7 @@ def expand(paths: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _renames.cache_clear()  # One run reads one tree; a caller may edit it between runs.
     ap = argparse.ArgumentParser(description="Report comment slop on changed lines.")
     ap.add_argument(
         "--hook", action="store_true", help="read a PostToolUse JSON payload on stdin"

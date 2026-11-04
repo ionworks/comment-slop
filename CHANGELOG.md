@@ -6,6 +6,12 @@ and this package follows [Semantic Versioning](https://semver.org/).
 
 <!-- New release sections are prepended below by the release-packages skill. -->
 
+## [0.3.1] - 2026-11-03
+
+### Fixed
+- A renamed or moved file reports only the lines a change edited, not every line it carries over (#2679)
+- The source distribution ships only the package source, readme, licence and changelog, not the tests, docs or eval corpus (#2679)
+
 ## [0.3.0] - 2026-10-23
 
 ### Breaking changes
