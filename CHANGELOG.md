@@ -6,6 +6,11 @@ and this package follows [Semantic Versioning](https://semver.org/).
 
 <!-- New release sections are prepended below by the release-packages skill. -->
 
+## [0.3.2] - 2026-12-02
+
+### Fixed
+- Shell scanning honours quotes, `$(...)` substitutions and heredoc bodies inside double-quoted strings, so text there is no longer read as comments (#2846)
+
 ## [0.3.1] - 2026-11-03
 
 ### Fixed

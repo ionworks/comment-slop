@@ -417,6 +417,16 @@ class TestOracleCatchesTheKnownTraps:
             b'msg="line one\n'
             b'# not, inside the string"\n'
             b"# real\n"
+            b'n="$(grep -o \'f("[^"]*")\' a)"  # real, the inner quotes are their own\n'
+            b"# real\n"
+            b'n="`echo \'"\'`"  # real, as they are in backquotes\n'
+            b"# real\n"
+            b"body=\"$(cat <<'EOF'\n"
+            b"it's (\n"
+            b'say "hi\n'
+            b"EOF\n"
+            b')"  # real, the heredoc body is text\n'
+            b"# real\n"
         )
         ours = {(c.line, c.col) for c in cs.shell_comments(src.decode())}
         assert ours == oracle(parser, src, {"comment"})

@@ -688,6 +688,102 @@ SH_HEREDOC = re.compile(r"<<-?(?!<)\s*\\?([\"']?)([A-Za-z_][A-Za-z0-9_]*)\1")
 SH_WORD_BREAK = frozenset(" \t\n;|&()<>`")
 
 
+def _sh_heredoc_open(src: str, i: int, pending: list[str]) -> int:
+    """Index past the `<<` at `i`, queueing its delimiter if it opens a heredoc."""
+    m = SH_HEREDOC.match(src, i)
+    if not m:
+        return i + 2
+    pending.append(m.group(2))
+    return m.end()
+
+
+def _sh_heredoc_bodies_end(src: str, i: int, pending: list[str]) -> int:
+    """Index past the queued heredoc bodies, which start on the line at `i`.
+
+    `<<-` permits a tab-indented terminator, so lines compare stripped.
+    """
+    n = len(src)
+    while pending and i < n:
+        end = src.find("\n", i)
+        end = n if end == -1 else end
+        if src[i:end].strip() == pending[0]:
+            pending.pop(0)
+        i = end + 1 if end < n else n
+    return i
+
+
+def _sh_quoted_end(src: str, i: int) -> int:
+    """Index just past the `"..."` or `$'...'` that opens at `i`.
+
+    `$'...'` is the one quote where a backslash escapes inside single quotes;
+    `$"..."` needs no case, since its `"` opens here.
+    """
+    quote, j = ('"', i + 1) if src[i] == '"' else ("'", i + 2)
+    n = len(src)
+    while j < n:
+        if src[j] == "\\":
+            j += 2
+            continue
+        if src[j] == quote:
+            return j + 1
+        # Quoting starts afresh inside `$(...)`: in `"$(grep '"' f)"` the inner
+        # `"` sits in a single-quoted word and does not end this string.
+        if quote == '"' and src.startswith("$(", j):
+            j = _sh_substitution_end(src, j)
+            continue
+        # The older form: the first unescaped backquote ends it, quotes or not.
+        if quote == '"' and src[j] == "`":
+            j += 1
+            while j < n and src[j] != "`":
+                j += 2 if src[j] == "\\" else 1
+            j += 1
+            continue
+        j += 1
+    return n
+
+
+def _sh_substitution_end(src: str, i: int) -> int:
+    """Index just past the `)` that closes the `$(` at `i`.
+
+    Quotes and heredoc bodies are honoured: a `(`, `'` or `"` in either is text.
+    """
+    n = len(src)
+    depth = 0
+    j = i + 1
+    pending: list[str] = []
+    while j < n:
+        c = src[j]
+        if c == "\n":
+            j = _sh_heredoc_bodies_end(src, j + 1, pending)
+            continue
+        if src.startswith("<<", j):
+            j = _sh_heredoc_open(src, j, pending)
+            continue
+        if c == "\\":
+            j += 2
+            continue
+        if c == "'":
+            end = src.find("'", j + 1)
+            j = n if end == -1 else end + 1
+            continue
+        if c == '"' or (c == "$" and src[j + 1 : j + 2] == "'"):
+            j = _sh_quoted_end(src, j)
+            continue
+        # A comment's `'` or `)` is prose, not syntax.
+        if c == "#" and src[j - 1] in SH_WORD_BREAK:
+            end = src.find("\n", j)
+            j = n if end == -1 else end
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return n
+
+
 def shell_comments(src: str) -> list[Comment]:
     """`#` at the start of a word, outside quotes and heredoc bodies.
 
@@ -709,14 +805,7 @@ def shell_comments(src: str) -> list[Comment]:
     while i < n:
         c = src[i]
         if c == "\n":
-            i += 1
-            while pending and i < n:
-                end = src.find("\n", i)
-                end = n if end == -1 else end
-                # `<<-` permits a tab-indented terminator, so compare stripped.
-                if src[i:end].strip() == pending[0]:
-                    pending.pop(0)
-                i = end + 1 if end < n else n
+            i = _sh_heredoc_bodies_end(src, i + 1, pending)
             continue
         if c == "\\":
             i = min(i + 2, n)
@@ -725,28 +814,11 @@ def shell_comments(src: str) -> list[Comment]:
             end = src.find("'", i + 1)
             i = n if end == -1 else end + 1
             continue
-        # `$'...'` is the one quote where a backslash escapes inside single
-        # quotes; `$"..."` needs no case, since the `"` below reads it.
         if c == '"' or (c == "$" and src[i + 1 : i + 2] == "'"):
-            quote = c if c == '"' else "'"
-            j = i + 2 if c == "$" else i + 1
-            while j < n:
-                if src[j] == "\\":
-                    j += 2
-                    continue
-                if src[j] == quote:
-                    j += 1
-                    break
-                j += 1
-            i = min(j, n)
+            i = _sh_quoted_end(src, i)
             continue
         if src[i : i + 2] == "<<":
-            m = SH_HEREDOC.match(src, i)
-            if m:
-                pending.append(m.group(2))
-                i = m.end()
-                continue
-            i += 2
+            i = _sh_heredoc_open(src, i, pending)
             continue
         # A newline is a word break, so this covers the start of every line.
         if c == "#" and (i == 0 or src[i - 1] in SH_WORD_BREAK):

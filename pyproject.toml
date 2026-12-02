@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "comment-slop"
-version = "0.3.1"
+version = "0.3.2"
 description = "Report agent-authored comment slop on the lines you just changed."
 authors = [{ name = "Ionworks Technologies Inc", email = "info@ionworks.com" }]
 readme = { file = "README.md", content-type = "text/markdown" }
@@ -24,7 +24,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=9.1.1", "pytest-cov>=7.0",
+    "pytest>=9.2.0", "pytest-cov>=7.0",
 ]
 # The tree-sitter differential, which checks the hand-written lexers against
 # real grammars. Separate because it is the only part that installs anything.

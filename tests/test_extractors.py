@@ -920,6 +920,41 @@ class TestShellComments:
         src = 'msg="line one\n# not, still inside the string"\n# real\n'
         assert sh_at(src) == [(3, 0, "real")]
 
+    @pytest.mark.parametrize(
+        "src",
+        [
+            'x="$(echo \'"\' )"\n# real\n',
+            'n="$(grep -o \'f("[^"]*")\' a | wc -l)"\n# real\n',
+            'x="$(echo "$(echo \'"\')")"\n# real\n',
+            'x="`echo \'"\'`"\n# real\n',
+        ],
+    )
+    def test_a_quote_inside_a_substitution_does_not_end_the_string(self, src):
+        """Quoting starts afresh inside `$(...)` and backquotes, so a `"` in a
+        single-quoted word there is not the end of the string around it."""
+        assert sh_at(src) == [(2, 0, "real")]
+
+    @pytest.mark.parametrize(
+        "body",
+        ["foo (", "it's", 'say "hi'],
+        ids=["paren", "apostrophe", "double-quote"],
+    )
+    def test_a_heredoc_body_inside_a_substitution_is_text(self, body):
+        """A heredoc body is literal inside `$(...)` too. Read as syntax, its `(`
+        never closes and its quote never ends, so every later comment is lost."""
+        src = f'x="$(cat <<EOF\n{body}\nEOF\n)"\n# real\n'
+        assert sh_at(src) == [(5, 0, "real")]
+
+    def test_a_tab_indented_heredoc_inside_a_substitution_closes(self):
+        src = "x=\"$(cat <<-'EOF'\n\tit's (\n\tEOF\n)\"\n# real\n"
+        assert sh_at(src) == [(5, 0, "real")]
+
+    def test_an_apostrophe_in_a_comment_inside_a_substitution_opens_nothing(self):
+        """Read as a quote, the `'` in `don't` would run to the end of the file and
+        hide every comment after it."""
+        src = 'x="$(foo  # don\'t\n)"\n# a\n# b\n'
+        assert [(3, 0, "a"), (4, 0, "b")] == [c for c in sh_at(src) if c[0] > 2]
+
     def test_position_after_a_multiline_string_is_tracked(self):
         src = 'msg="one\ntwo"  # real\n'
         assert sh_at(src) == [(2, 6, "real")]
